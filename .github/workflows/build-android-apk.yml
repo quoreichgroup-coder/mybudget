@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -34,15 +37,54 @@ jobs:
           fi
           npm run android:sync
 
-      - name: Build Android Debug APK
+      - name: Build & Sign Android Release APK
         working-directory: android
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
 
-      - name: Upload MyBudget APK
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED_APK="app/build/outputs/apk/release/MyBudget-aligned.apk"
+          FINAL_APK="app/build/outputs/apk/release/MyBudget.apk"
+
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+
+          keytool -genkeypair -v \
+            -keystore mybudget-release.jks \
+            -storetype PKCS12 \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias mybudget \
+            -storepass "MyBudget2026!" \
+            -keypass "MyBudget2026!" \
+            -dname "CN=MyBudget, O=MyBudget, L=Dakar, C=SN"
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks mybudget-release.jks \
+            --ks-key-alias mybudget \
+            --ks-pass "pass:MyBudget2026!" \
+            --key-pass "pass:MyBudget2026!" \
+            --out "$FINAL_APK" \
+            "$ALIGNED_APK"
+
+          "$BUILD_TOOLS/apksigner" verify "$FINAL_APK"
+
+      - name: Publish direct MyBudget.apk in GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="mybudget-android-latest"
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          git tag -f "$TAG"
+          git push -f origin "$TAG"
+          gh release create "$TAG" \
+            android/app/build/outputs/apk/release/MyBudget.apk \
+            --title "MyBudget Android APK" \
+            --notes "Téléchargez directement **MyBudget.apk** depuis votre smartphone Android pour l'installer."
+
+      - name: Upload MyBudget Release APK Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: MyBudget-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: MyBudget-Release-APK
+          path: android/app/build/outputs/apk/release/MyBudget.apk
           if-no-files-found: error
