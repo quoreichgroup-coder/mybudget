@@ -1,0 +1,6 @@
+{
+  "name": "MyBudget",
+  "description": "Application moderne de gestion de budget personnel en FCFA (Français & English) avec sauvegarde locale.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
